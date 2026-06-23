@@ -27,6 +27,12 @@ const routes = [
         component: () => import('@/views/setting/index.vue'),
         name: 'Setting',
         meta: { title: 'router.setting' }
+      },
+      {
+        path: '/demo',
+        component: () => import('@/views/demo/index.vue'),
+        name: 'Demo',
+        meta: { title: 'router.demo' }
       }
     ]
   }

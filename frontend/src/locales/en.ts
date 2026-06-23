@@ -6,7 +6,8 @@ export default {
     camera: 'camera',
     about: 'About',
     setting: 'Setting',
-    upload: 'Upload'
+    upload: 'Upload',
+    demo: 'demo'
   },
   upload: {
     tip1: 'Drop file here or',

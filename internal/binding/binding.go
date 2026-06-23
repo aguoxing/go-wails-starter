@@ -16,10 +16,25 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
+// upSvc holds the UpdateServiceBinding created during AllServices so callers
+// (app.go) can inject runtime callbacks without importing the service package.
+var upSvc *UpdateServiceBinding
+
+// SetChecker injects the updater callback into the UpdateServiceBinding.
+// Call once from app.go after the Wails updater has been initialised.
+func SetChecker(fn func() error) {
+	if upSvc != nil {
+		upSvc.SetChecker(fn)
+	}
+}
+
 // AllServices returns the complete list of services to be bound to the frontend.
 func AllServices(cfg *config.Config) []application.Service {
+	us := NewUpdateServiceBinding(cfg)
+	upSvc = us
+
 	return []application.Service{
-		application.NewService(NewGreetServiceBinding()),
-		application.NewService(NewUpdateServiceBinding(cfg)),
+		application.NewService(us),
+		application.NewService(NewConfigServiceBinding(cfg)),
 	}
 }

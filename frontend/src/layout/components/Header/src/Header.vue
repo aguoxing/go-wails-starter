@@ -17,7 +17,8 @@ export default defineComponent({
     const menuList = ref([
       { title: t('router.home'), path: '/home' },
       { title: t('router.about'), path: '/about' },
-      { title: t('router.setting'), path: '/setting' }
+      { title: t('router.setting'), path: '/setting' },
+      { title: t('router.demo'), path: '/demo' }
     ])
 
     const router = useRouter()

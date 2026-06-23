@@ -1,26 +1,39 @@
 # Application configuration for go-wails-starter
 # Place this file at: {exe_dir}/configs/config.yaml
 # All keys are optional; missing ones fall back to sensible defaults.
+# Boolean fields use 1 (on) / 0 (off).
 
 app:
   name: "go-wails-starter"
   description: "A demo of using raw HTML & CSS"
-  version_code: 0        # build number for update checking
+  version: "0.0.1"       # semver, used by the built-in updater
 
 window:
   title: "Window 1"
   url: "/"
-  width: 1024
-  height: 768
   background_colour: "#1B2636"
 
+tray:
+  # What happens when the window close button is clicked:
+  #   "quit"     — exit the application entirely (no tray icon)
+  #   "minimize" — hide to system tray (tray icon shown)
+  close_behaviour: "minimize"
+  # Tooltip shown when hovering over the tray icon.
+  tooltip: "go-wails-starter"
+
+startup:
+  # Launch the application automatically when the system starts.
+  enabled: 0
+
 update:
-  # Third-party API endpoint for checking updates.
-  # The API receives ?version_code=N and returns an UpdateInfo JSON.
-  # Empty = update checking is disabled.
+  # Update provider: "github" | "custom" | "" (disabled).
+  provider: ""
+  # For "github": repository name, e.g. "myorg/myrepo".
+  repository: ""
+  # For "custom": HTTP API endpoint, called with ?version=&platform=&arch=
   api_url: ""
-  # Automatically check for updates on startup.
-  auto_check: false
+  # Periodically check for updates. 0 = off, 1 = on (6h interval).
+  auto_check: 0
 
 log:
   level: "debug"         # debug | info | warn | error | fatal | panic
@@ -29,5 +42,5 @@ log:
   max_size: 10           # MB before rotation
   max_backups: 5         # old files to keep
   max_age: 30            # days to keep
-  compress: true         # gzip rotated files
-  console: true          # also output to stderr
+  compress: 1            # gzip rotated files
+  console: 1             # also output to stderr

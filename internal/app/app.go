@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"embed"
 	"log/slog"
 	"strconv"
@@ -9,38 +10,67 @@ import (
 	"go-wails-starter/internal/binding"
 	"go-wails-starter/internal/config"
 	"go-wails-starter/internal/logger"
-	"go-wails-starter/internal/updater"
+	"go-wails-starter/internal/service"
+	customupdater "go-wails-starter/internal/updater"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
+	"github.com/wailsapp/wails/v3/pkg/updater"
+	"github.com/wailsapp/wails/v3/pkg/updater/providers/github"
 )
 
-// New creates and configures a new Wails application. If cfg is nil, sensible
-// defaults are used.
-func New(assets embed.FS, cfg *config.Config) *application.App {
+// App holds the Wails application and shared resources.
+type App struct {
+	*application.App
+
+	cfg *config.Config
+
+	MainWindow *application.WebviewWindow
+	Tray       *application.SystemTray
+}
+
+//go:embed appicon.png
+var defaultTrayIcon []byte
+
+var instance *App
+
+func New(assets embed.FS, cfg *config.Config) *App {
+	if instance != nil {
+		return instance
+	}
 	if cfg == nil {
 		cfg = config.Default()
 	}
 
-	// Register typed events for the binding generator
-	application.RegisterEvent[string]("time")
-	application.RegisterEvent[*updater.UpdateInfo]("update:available")
+	trayActive := cfg.Tray.CloseBehaviour == config.CloseBehaviourMinimize
+
+	macPolicy := application.ActivationPolicyRegular
+	if trayActive {
+		macPolicy = application.ActivationPolicyAccessory
+	}
 
 	wailsApp := application.New(application.Options{
 		Name:        cfg.App.Name,
 		Description: cfg.App.Description,
 		Services:    binding.AllServices(cfg),
-		Logger:  slog.New(logger.NewSlogHandler()),
+		Logger:      slog.New(logger.NewSlogHandler()),
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
 		},
 		Mac: application.MacOptions{
-			ApplicationShouldTerminateAfterLastWindowClosed: true,
+			ApplicationShouldTerminateAfterLastWindowClosed: !trayActive,
+			ActivationPolicy: macPolicy,
+		},
+		Windows: application.WindowsOptions{
+			DisableQuitOnLastWindowClosed: trayActive,
+		},
+		Linux: application.LinuxOptions{
+			DisableQuitOnLastWindowClosed: trayActive,
 		},
 	})
 
-	// Create the main window
 	bgColour := parseHexColour(cfg.Window.BackgroundColor)
-	wailsApp.Window.NewWithOptions(application.WebviewWindowOptions{
+	mainWindow := wailsApp.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title: cfg.Window.Title,
 		Mac: application.MacWindow{
 			InvisibleTitleBarHeight: 50,
@@ -51,60 +81,166 @@ func New(assets embed.FS, cfg *config.Config) *application.App {
 		URL:              cfg.Window.URL,
 	})
 
-	// Emit the current time as an event every second
-	go func() {
-		for {
-			now := time.Now().Format(time.RFC1123)
-			wailsApp.Event.Emit("time", now)
-			time.Sleep(time.Second)
-		}
-	}()
+	app := &App{
+		App:        wailsApp,
+		cfg:        cfg,
+		MainWindow: mainWindow,
+	}
+	instance = app
 
-	// Auto-check for updates on startup when enabled
-	if cfg.Update.AutoCheck && cfg.Update.APIURL != "" {
-		go func() {
-			// Small delay so the frontend has time to register listeners
-			time.Sleep(2 * time.Second)
-			info, err := updater.Check(cfg.Update.APIURL, cfg.App.VersionCode)
-			if err != nil {
-				logger.Warn().Err(err).Msg("auto-update check failed")
-				return
-			}
-			if info != nil && info.HasUpdate {
-				logger.Info().
-					Str("version", info.Version).
-					Int("version_code", info.VersionCode).
-					Bool("force", info.Force).
-					Msg("update available")
-				wailsApp.Event.Emit("update:available", info)
-			}
-		}()
+	// Apply autostart registration on startup.
+	if cfg.Startup.Enabled != 0 {
+		_ = app.Autostart.Enable()
+	}
+	service.ApplyAutostart = func(enabled bool) error {
+		if enabled {
+			return app.Autostart.Enable()
+		}
+		return app.Autostart.Disable()
 	}
 
-	return wailsApp
+	if trayActive && len(defaultTrayIcon) > 0 {
+		app.setupTray()
+	}
+	app.applyCloseBehaviour()
+
+	if cfg.Update.Provider != "" {
+		app.setupUpdater()
+		binding.SetChecker(func() error {
+			return app.Updater.CheckAndInstall(context.Background())
+		})
+	}
+
+	app.setupMenu(cfg)
+
+	return app
 }
 
-// parseHexColour converts a hex colour string (e.g. "#1B2636") to application.RGBA.
-// Returns black (fully opaque) on parse failure.
+func Get() *App             { return instance }
+func (a *App) Config() *config.Config { return a.cfg }
+
+func (a *App) setupTray() {
+	a.Tray = a.SystemTray.New()
+	a.Tray.SetIcon(defaultTrayIcon)
+	a.Tray.SetTooltip(a.cfg.Tray.Tooltip)
+
+	// Left-click toggles the window without repositioning.
+	a.Tray.OnClick(func() {
+		if a.MainWindow.IsVisible() {
+			a.MainWindow.Hide()
+		} else {
+			a.MainWindow.Show().Focus()
+		}
+	})
+
+	trayMenu := a.NewMenu()
+	trayMenu.Add("Show/Hide").OnClick(func(ctx *application.Context) {
+		if a.MainWindow.IsVisible() {
+			a.MainWindow.Hide()
+		} else {
+			a.MainWindow.Show().Focus()
+		}
+	})
+	trayMenu.AddSeparator()
+	trayMenu.Add("Quit").OnClick(func(ctx *application.Context) { a.Quit() })
+	a.Tray.SetMenu(trayMenu)
+
+	a.Tray.Run()
+}
+
+// applyCloseBehaviour hooks the window close event so "minimize" hides the
+// window instead of exiting; "quit" does nothing (default behaviour).
+func (a *App) applyCloseBehaviour() {
+	if a.cfg.Tray.CloseBehaviour == config.CloseBehaviourQuit {
+		return
+	}
+	a.MainWindow.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
+		a.MainWindow.Hide()
+		e.Cancel()
+	})
+}
+
+func (a *App) setupMenu(cfg *config.Config) {
+	appMenu := a.Menu.New()
+	a.Menu.SetApplicationMenu(appMenu)
+
+	fileMenu := appMenu.AddSubmenu("File")
+	if cfg.Update.Provider != "" {
+		fileMenu.Add("Check for Updates…").OnClick(func(*application.Context) {
+			go func() {
+				if err := a.Updater.CheckAndInstall(context.Background()); err != nil {
+					logger.Error().Err(err).Msg("updater: check failed")
+				}
+			}()
+		})
+		fileMenu.AddSeparator()
+	}
+	fileMenu.Add("Quit").OnClick(func(*application.Context) { a.Quit() })
+}
+
+func (a *App) setupUpdater() {
+	var provider updater.Provider
+	uc := a.cfg.Update
+
+	switch uc.Provider {
+	case config.UpdateProviderGitHub:
+		gh, err := github.New(github.Config{
+			Repository:    uc.Repository,
+			ChecksumAsset: "SHA256SUMS",
+		})
+		if err != nil {
+			logger.Error().Err(err).Msg("updater: github provider failed")
+			return
+		}
+		provider = gh
+
+	case config.UpdateProviderCustom:
+		if uc.APIURL == "" {
+			logger.Error().Msg("updater: custom provider api_url is empty")
+			return
+		}
+		provider = customupdater.NewCustomProvider(uc.APIURL)
+
+	default:
+		logger.Error().Str("provider", uc.Provider).Msg("updater: unknown provider")
+		return
+	}
+
+	cfg := updater.Config{
+		CurrentVersion: a.cfg.App.Version,
+		Providers:      []updater.Provider{provider},
+	}
+	if uc.AutoCheck != 0 {
+		cfg.CheckInterval = 6 * time.Hour
+	}
+
+	if err := a.Updater.Init(cfg); err != nil {
+		logger.Error().Err(err).Msg("updater: init failed")
+	}
+
+	for _, name := range []string{
+		updater.EventUpdateAvailable,
+		updater.EventDownloadProgress,
+		updater.EventUpdateReady,
+		updater.EventError,
+	} {
+		evt := name
+		a.Event.On(evt, func(e *application.CustomEvent) {
+			if evt == updater.EventDownloadProgress {
+				return
+			}
+			logger.Info().Str("updater_event", evt).Msg("updater")
+		})
+	}
+}
+
 func parseHexColour(hex string) application.RGBA {
-	if len(hex) == 0 || hex[0] != '#' {
+	if len(hex) != 7 || hex[0] != '#' {
 		return application.NewRGB(0, 0, 0)
 	}
-	hex = hex[1:]
-	if len(hex) != 6 {
-		return application.NewRGB(0, 0, 0)
-	}
-	r, err := strconv.ParseUint(hex[0:2], 16, 8)
+	val, err := strconv.ParseUint(hex[1:], 16, 24)
 	if err != nil {
 		return application.NewRGB(0, 0, 0)
 	}
-	g, err := strconv.ParseUint(hex[2:4], 16, 8)
-	if err != nil {
-		return application.NewRGB(0, 0, 0)
-	}
-	b, err := strconv.ParseUint(hex[4:6], 16, 8)
-	if err != nil {
-		return application.NewRGB(0, 0, 0)
-	}
-	return application.NewRGB(uint8(r), uint8(g), uint8(b))
+	return application.NewRGB(uint8(val>>16), uint8(val>>8), uint8(val))
 }

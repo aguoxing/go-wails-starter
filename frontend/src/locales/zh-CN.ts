@@ -6,7 +6,8 @@ export default {
     camera: '相机',
     about: '关于',
     setting: '设置',
-    upload: '上传'
+    upload: '上传',
+    demo: '示例'
   },
   upload: {
     tip1: '将文件拖到此处',

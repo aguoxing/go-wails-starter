@@ -1,17 +1,32 @@
-.task
-bin
-frontend/dist
-frontend/node_modules
-build/linux/appimage/build
-build/windows/nsis/MicrosoftEdgeWebview2Setup.exe
+# Build output
+bin/
+release/
+logs/
+
+# Frontend
+frontend/dist/
+frontend/node_modules/
+
+# Task
+.task/
 
 # IDE
 .idea/
+.vscode/
+*.swp
+*.swo
 
 # OS
 .DS_Store
 Thumbs.db
 
-# Build
+# Binary
 *.exe
 *.exe~
+*.dll
+*.so
+*.dylib
+
+# Go
+*.test
+*.out

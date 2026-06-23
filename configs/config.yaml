@@ -1,0 +1,33 @@
+# Application configuration for go-wails-starter
+# Place this file at: {exe_dir}/configs/config.yaml
+# All keys are optional; missing ones fall back to sensible defaults.
+
+app:
+  name: "go-wails-starter"
+  description: "A demo of using raw HTML & CSS"
+  version_code: 0        # build number for update checking
+
+window:
+  title: "Window 1"
+  url: "/"
+  width: 1024
+  height: 768
+  background_colour: "#1B2636"
+
+update:
+  # Third-party API endpoint for checking updates.
+  # The API receives ?version_code=N and returns an UpdateInfo JSON.
+  # Empty = update checking is disabled.
+  api_url: ""
+  # Automatically check for updates on startup.
+  auto_check: false
+
+log:
+  level: "debug"         # debug | info | warn | error | fatal | panic
+  file: ""               # business log file; empty = {exe_dir}/logs/app.log
+  wails_file: ""         # Wails internal log file; empty = share business file
+  max_size: 10           # MB before rotation
+  max_backups: 5         # old files to keep
+  max_age: 30            # days to keep
+  compress: true         # gzip rotated files
+  console: true          # also output to stderr

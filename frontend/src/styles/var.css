@@ -1,0 +1,29 @@
+:root {
+  --nav-bgc: #ffffff;
+  --app-bgc: #ffffff;
+
+  --border-bottom-color: #dcdfe6;
+
+  --text-color: #303133;
+}
+
+.dark {
+  --nav-bgc: #1d1e1f;
+  --app-bgc: #1d1e1f;
+  --border-bottom-color: #4c4d4f;
+  --text-color: #e5eaf3;
+}
+
+html,
+body {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+*,
+:after,
+:before {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
